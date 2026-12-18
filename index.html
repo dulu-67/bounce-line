@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bounce Line</title>
+<style>
+  :root{
+    --human:#22d3ee;
+    --ai:#e040fb;
+    --bounce:#facc15;
+    --bg:#0b0f24;
+    --panel:#141a38;
+    --line:#2a3366;
+    --text:#e6e9ff;
+    --muted:#8b93c7;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:20px 16px 32px; min-height:100vh;
+    font-family:"Inter","Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, rgba(34,211,238,.16), transparent 60%),
+      radial-gradient(1000px 600px at 110% 110%, rgba(224,64,251,.14), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    display:flex; flex-direction:column; align-items:center;
+  }
+  h1{
+    margin:4px 0 14px; font-size:2.2rem; font-weight:800; letter-spacing:2px;
+    text-transform:uppercase;
+    background:linear-gradient(90deg,var(--human),var(--ai));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 0 12px rgba(34,211,238,.35));
+  }
+  .controls{
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center;
+    margin-bottom:12px; font-size:.92rem; padding:10px 14px;
+    background:rgba(20,26,56,.75); border:1px solid var(--line); border-radius:14px;
+    backdrop-filter:blur(6px);
+  }
+  label{color:var(--muted)}
+  select,button{
+    font:inherit; padding:7px 14px; border-radius:10px;
+    border:1px solid var(--line); background:#1b2350; color:var(--text); cursor:pointer;
+    transition:background .15s, border-color .15s, box-shadow .15s;
+  }
+  select option{background:#1b2350}
+  button:hover{background:#24306a; border-color:var(--human); box-shadow:0 0 10px rgba(34,211,238,.35)}
+  button:disabled{opacity:.4; cursor:default; box-shadow:none; border-color:var(--line)}
+  input[type=checkbox]{accent-color:var(--human)}
+  #btnStep{background:var(--ai); color:#14051a; border-color:var(--ai); font-weight:700}
+  #btnStep:hover{background:#ea7bfc; box-shadow:0 0 14px rgba(224,64,251,.6)}
+  #score{font-weight:700; padding:6px 12px; border-radius:10px; background:#0e1330; border:1px solid var(--line)}
+  #score .h{color:var(--human); text-shadow:0 0 8px rgba(34,211,238,.6)}
+  #score .a{color:var(--ai); text-shadow:0 0 8px rgba(224,64,251,.6)}
+  #status{
+    min-height:1.6em; margin-bottom:10px; font-size:1.05rem; font-weight:700;
+    text-align:center; letter-spacing:.3px;
+  }
+  #status.human{color:var(--human); text-shadow:0 0 10px rgba(34,211,238,.5)}
+  #status.ai{color:var(--ai); text-shadow:0 0 10px rgba(224,64,251,.5)}
+  #status.bounce{color:var(--bounce); text-shadow:0 0 10px rgba(250,204,21,.5)}
+  #wrap{position:relative; max-width:100%}
+  canvas{
+    max-width:100%; max-height:82vh; height:auto; display:block;
+    border-radius:16px; border:1px solid var(--line);
+    box-shadow:0 0 0 1px rgba(255,255,255,.03), 0 18px 50px rgba(0,0,0,.55), 0 0 40px rgba(34,211,238,.08);
+    cursor:crosshair;
+    touch-action:manipulation;
+  }
+  #overlay{
+    position:absolute; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:14px;
+    background:rgba(11,15,36,.82); backdrop-filter:blur(4px);
+    border-radius:16px; text-align:center; padding:20px;
+  }
+  #overlay h2{margin:0; font-size:2.4rem; font-weight:800; text-shadow:0 0 18px currentColor}
+  #winSub{color:var(--muted)}
+  #overlay[hidden]{display:none}
+  details{
+    margin-top:16px; max-width:540px; background:rgba(20,26,56,.75);
+    border:1px solid var(--line); color:var(--text);
+    padding:12px 18px; border-radius:14px; font-size:.9rem; line-height:1.5;
+  }
+  details summary{cursor:pointer; font-weight:700; color:var(--human)}
+  details b{color:#fff}
+  .legend{display:flex; gap:20px; margin-top:12px; font-size:.9rem; flex-wrap:wrap; justify-content:center; color:var(--muted)}
+  .dot{display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; vertical-align:-1px; box-shadow:0 0 8px currentColor}
+</style>
+</head>
+<body>
+<h1>Bounce Line</h1>
+
+<div class="controls">
+  <label>Schwierigkeit:
+    <select id="level">
+      <option value="1">Leicht</option>
+      <option value="2" selected>Mittel</option>
+      <option value="3">Schwer</option>
+    </select>
+  </label>
+  <button id="btnNew">Neues Spiel</button>
+  <button id="btnUndo">↩ Zug zurück</button>
+  <button id="btnHints">Zughilfen ausblenden</button>
+  <label style="user-select:none"><input type="checkbox" id="chkStep"> Computerzug Schritt für Schritt</label>
+  <button id="btnStep" hidden></button>
+  <div id="score">Du <span class="h">0</span> : <span class="a">0</span> Computer</div>
+</div>
+
+<div id="status"></div>
+
+<div id="wrap">
+  <canvas id="board"></canvas>
+  <div id="overlay" hidden>
+    <h2 id="winText"></h2>
+    <div id="winSub"></div>
+    <button id="btnAgain">Nochmal spielen</button>
+  </div>
+</div>
+
+<div class="legend">
+  <span><span class="dot" style="background:var(--human)"></span>Du – spielst nach oben ↑</span>
+  <span><span class="dot" style="background:var(--ai)"></span>Computer – spielt nach unten ↓</span>
+</div>
+
+<details>
+  <summary>Regeln</summary>
+  <ul>
+    <li>Gezogen wird abwechselnd, immer vom Endpunkt der letzten Linie (Ball) aus.</li>
+    <li>Erlaubt sind Kästchenlinien und Diagonalen; jede Linie darf nur einmal gezogen werden. Diagonalen dürfen sich kreuzen.</li>
+    <li><b>Abprallen:</b> Endet der Zug auf einem Punkt, den bereits eine Linie (auch die Rahmenlinie) berührt, muss derselbe Spieler sofort weiterziehen – bis der Zug auf einem freien Punkt endet.</li>
+    <li><b>Tor:</b> Das Erreichen der offenen Torlinie (Punkt zwischen den Pfosten) zählt als Tor, ebenso eine Linie entlang der Torlinie. Der Pfosten selbst ist kein Tor – dort prallt man ab. Ins eigene Tor = Eigentor.</li>
+    <li><b>Blockade:</b> Ist der Weg eines Spielers zum gegnerischen Tor komplett versperrt, hat er verloren. Sind beide Wege versperrt: Unentschieden.</li>
+    <li>Wer nicht mehr ziehen kann, verliert.</li>
+  </ul>
+</details>
+
+<script>
+/*ENGINE-START*/
+const W = 10, H = 20;          // Kästchen: 10 breit, 20 hoch
+const GX1 = 4, GX2 = 6;        // Toröffnung: Punkte x=4..6, oben (y=0) und unten (y=H)
+const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+// Spieler 0 = Mensch (schießt aufs obere Tor 'T'), Spieler 1 = Computer (unteres Tor 'B')
+
+function pk(x,y){ return x + "," + y; }
+function sk(x1,y1,x2,y2){
+  if (x1 < x2 || (x1 === x2 && y1 < y2)) return x1+","+y1+"|"+x2+","+y2;
+  return x2+","+y2+"|"+x1+","+y1;
+}
+function inBounds(x,y){ return x >= 0 && x <= W && y >= 0 && y <= H; }
+
+function bump(g,x,y,d){ const k = pk(x,y); g.deg.set(k,(g.deg.get(k)||0)+d); }
+function degree(g,x,y){ return g.deg.get(pk(x,y)) || 0; }
+
+function newGame(startTurn){
+  const g = { used:new Set(), deg:new Map(), ball:{x:5,y:10},
+              turn:startTurn, winner:null, draw:false, history:[] };
+  const add = (x1,y1,x2,y2)=>{ g.used.add(sk(x1,y1,x2,y2)); bump(g,x1,y1,1); bump(g,x2,y2,1); };
+  for (let y = 0; y < H; y++){ add(0,y,0,y+1); add(W,y,W,y+1); }
+  for (let x = 0; x < W; x++){
+    if (x < GX1 || x >= GX2){ add(x,0,x+1,0); add(x,H,x+1,H); }
+  }
+  return g;
+}
+
+function gameOver(g){ return g.winner !== null || g.draw; }
+
+function legalTargets(g){
+  const r = [], {x,y} = g.ball;
+  for (const [dx,dy] of DIRS){
+    const tx = x+dx, ty = y+dy;
+    if (!inBounds(tx,ty)) continue;
+    if (g.used.has(sk(x,y,tx,ty))) continue;
+    r.push({x:tx,y:ty});
+  }
+  return r;
+}
+
+// Liegt das Segment auf einer offenen Torlinie? 'T' oder 'B', sonst null.
+function goalSide(x1,y1,x2,y2){
+  if (y1 === y2 && (y1 === 0 || y1 === H)){
+    const a = Math.min(x1,x2), b = Math.max(x1,x2);
+    if (a >= GX1 && b <= GX2) return y1 === 0 ? "T" : "B";
+  }
+  return null;
+}
+// Punkt auf der offenen Torlinie zwischen den Pfosten?
+function innerGoalPoint(x,y){
+  if (x > GX1 && x < GX2){
+    if (y === 0) return "T";
+    if (y === H) return "B";
+  }
+  return null;
+}
+function attackedBy(p){ return p === 0 ? "T" : "B"; }
+
+// Ist das Tor 'side' vom Ball aus über freie Linien noch erreichbar?
+function goalReachable(g, side){
+  const ty = side === "T" ? 0 : H;
+  const target = pk(GX1+1, ty);
+  const start = pk(g.ball.x, g.ball.y);
+  if (start === target) return true;
+  const seen = new Set([start]);
+  const queue = [{x:g.ball.x, y:g.ball.y}];
+  while (queue.length){
+    const p = queue.pop();
+    for (const [dx,dy] of DIRS){
+      const nx = p.x+dx, ny = p.y+dy;
+      if (!inBounds(nx,ny)) continue;
+      if (g.used.has(sk(p.x,p.y,nx,ny))) continue;
+      const k = pk(nx,ny);
+      if (seen.has(k)) continue;
+      if (k === target) return true;
+      seen.add(k);
+      queue.push({x:nx, y:ny});
+    }
+  }
+  return false;
+}
+
+// Zieht ein Segment vom Ball zum Ziel t (muss legal sein).
+// checkBlock=true: nach abgeschlossenem Zug Blockade/Remis prüfen (nur im echten Spiel,
+// nicht in der KI-Suche – Blockaden sind endgültig, daher genügt die Prüfung am Zugende).
+function applyStep(g, t, checkBlock){
+  const f = {x:g.ball.x, y:g.ball.y};
+  let side = goalSide(f.x,f.y,t.x,t.y);
+  if (side === null) side = innerGoalPoint(t.x,t.y);   // Torlinie erreicht = Tor
+  const bounce = degree(g,t.x,t.y) > 0;
+  g.used.add(sk(f.x,f.y,t.x,t.y));
+  bump(g,f.x,f.y,1); bump(g,t.x,t.y,1);
+  g.ball = {x:t.x, y:t.y};
+  const rec = { from:f, to:{x:t.x,y:t.y}, side, bounce, mover:g.turn,
+                prevTurn:g.turn, prevWinner:g.winner, prevDraw:g.draw,
+                stuck:false, blocked:null };
+  if (side !== null){
+    g.winner = (side === "T") ? 0 : 1;   // Ball im oberen Tor => Mensch gewinnt
+  } else if (!bounce){
+    g.turn = 1 - g.turn;
+  }
+  if (g.winner === null && legalTargets(g).length === 0){
+    g.winner = 1 - g.turn;               // wer nicht ziehen kann, verliert
+    rec.stuck = true;
+  }
+  if (checkBlock && g.winner === null && side === null && !bounce){
+    const rT = goalReachable(g,"T");     // Ziel des Menschen
+    const rB = goalReachable(g,"B");     // Ziel des Computers
+    if (!rT && !rB){ g.draw = true; rec.blocked = "draw"; }
+    else if (!rT){ g.winner = 1; rec.blocked = 0; }   // Mensch blockiert -> verliert
+    else if (!rB){ g.winner = 0; rec.blocked = 1; }   // Computer blockiert -> verliert
+  }
+  g.history.push(rec);
+  return rec;
+}
+
+function undoStep(g){
+  const rec = g.history.pop();
+  g.used.delete(sk(rec.from.x,rec.from.y,rec.to.x,rec.to.y));
+  bump(g,rec.from.x,rec.from.y,-1); bump(g,rec.to.x,rec.to.y,-1);
+  g.ball = {x:rec.from.x, y:rec.from.y};
+  g.turn = rec.prevTurn;
+  g.winner = rec.prevWinner;
+  g.draw = rec.prevDraw;
+  return rec;
+}
+
+/* ---------- Computergegner ---------- */
+
+function shuffle(a){
+  for (let i = a.length-1; i > 0; i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+
+function distToGoal(p, side){
+  const gy = side === "T" ? 0 : H;
+  let best = Infinity;
+  for (const gx of [GX1, GX1+1, GX2]){
+    const dx = p.x-gx, dy = p.y-gy;
+    best = Math.min(best, Math.sqrt(dx*dx+dy*dy));
+  }
+  return best;
+}
+
+// Zählt mögliche komplette Züge (inkl. Abprallketten) des Spielers am Zug auf.
+// result: 'WIN', 'LOSS', 'DRAW' oder 'END' (Zug endet normal)
+function collectOutcomes(g, cap){
+  const player = g.turn, outcomes = [], path = [];
+  let nodes = 0;
+  (function dfs(){
+    const moves = shuffle(legalTargets(g));
+    for (const t of moves){
+      if (nodes++ > cap) return;
+      applyStep(g, t, false);
+      path.push({x:t.x,y:t.y});
+      if (gameOver(g)){
+        outcomes.push({ path:path.slice(), end:{x:t.x,y:t.y},
+                        result: g.draw ? "DRAW" : (g.winner === player ? "WIN" : "LOSS") });
+      } else if (g.turn === player){       // Abprall -> weiterziehen
+        dfs();
+      } else {
+        outcomes.push({ path:path.slice(), end:{x:t.x,y:t.y}, result:"END" });
+      }
+      path.pop();
+      undoStep(g);
+    }
+  })();
+  return outcomes;
+}
+
+// Kandidat mit echter Blockade-Prüfung ausführen: 'WIN' | 'LOSS' | 'DRAW' | 'OPEN'
+function statusAfter(g, out){
+  const player = g.turn;
+  for (const t of out.path) applyStep(g, t, true);
+  let st = "OPEN";
+  if (g.draw) st = "DRAW";
+  else if (g.winner !== null) st = (g.winner === player) ? "WIN" : "LOSS";
+  for (let i = 0; i < out.path.length; i++) undoStep(g);
+  return st;
+}
+
+function opponentCanWin(g, out, cap){
+  for (const t of out.path) applyStep(g, t, false);
+  let res = false;
+  if (!gameOver(g)){
+    res = collectOutcomes(g, cap).some(o => o.result === "WIN");
+  }
+  for (let i = 0; i < out.path.length; i++) undoStep(g);
+  return res;
+}
+
+function aiChoose(g, level){
+  const caps = {1:300, 2:4000, 3:15000};
+  const player = g.turn;
+  const att = attackedBy(player);
+  const outs = collectOutcomes(g, caps[level]);
+  if (outs.length === 0) return null;
+
+  const wins = outs.filter(o => o.result === "WIN");
+  let ends  = outs.filter(o => o.result === "END");
+
+  if (level === 1){
+    if (wins.length && Math.random() < 0.8) return pick(wins);
+    return ends.length ? pick(ends) : (wins.length ? pick(wins) : pick(outs));
+  }
+
+  if (wins.length){  // kürzesten Gewinnweg nehmen
+    wins.sort((a,b) => a.path.length - b.path.length);
+    return wins[0];
+  }
+  if (!ends.length) return pick(outs);   // nur Verlust-/Remiszüge übrig
+
+  ends.forEach(o => o.my = distToGoal(o.end, att));
+  ends.sort((a,b) => a.my - b.my);
+
+  if (level === 2){
+    let fallback = null;
+    for (const o of ends.slice(0, 12)){
+      const st = statusAfter(g, o);
+      if (st === "WIN") return o;                 // blockiert den Gegner -> Sieg
+      if (st === "LOSS") continue;                // blockiert sich selbst
+      if (st === "DRAW"){ fallback = fallback || o; continue; }
+      if (!opponentCanWin(g, o, 2000)) return o;
+      fallback = fallback || o;
+    }
+    return fallback || ends[0];
+  }
+
+  // Stufe 3: beste Kandidaten mit echter Blockade-Prüfung und Gegner-Antwort bewerten
+  const K = Math.min(10, ends.length);
+  let best = null, bestScore = -Infinity;
+  for (const o of ends.slice(0, K)){
+    for (const t of o.path) applyStep(g, t, true);
+    let score;
+    if (g.draw){
+      score = 0;
+    } else if (g.winner !== null){
+      score = (g.winner === player) ? 1e9 : -1e9;
+    } else {
+      const opp = collectOutcomes(g, 5000);
+      const oppWin = opp.some(r => r.result === "WIN");
+      const oppEnds = opp.filter(r => r.result === "END");
+      const oppAllLoss = opp.length > 0 && opp.every(r => r.result === "LOSS");
+      if (oppWin) score = -1e6 - o.my;
+      else if (oppAllLoss) score = 1e6 - o.my;
+      else {
+        const oppAtt = attackedBy(1 - player);
+        const oppBest = oppEnds.length
+          ? Math.min(...oppEnds.map(r => distToGoal(r.end, oppAtt)))
+          : H;
+        score = oppBest - 1.25 * o.my;
+      }
+    }
+    for (let i = 0; i < o.path.length; i++) undoStep(g);
+    if (score > bestScore){ bestScore = score; best = o; }
+  }
+  return best || ends[0];
+}
+/*ENGINE-END*/
+
+/* ---------- Oberfläche ---------- */
+(function(){
+  const CELL = 34, PADX = 46, PADY = 56;
+  const canvas = document.getElementById("board");
+  canvas.width  = W*CELL + 2*PADX;
+  canvas.height = H*CELL + 2*PADY;
+  const ctx = canvas.getContext("2d");
+
+  const elStatus = document.getElementById("status");
+  const elLevel  = document.getElementById("level");
+  const overlay  = document.getElementById("overlay");
+  const winText  = document.getElementById("winText");
+  const winSub   = document.getElementById("winSub");
+  const elScore  = document.getElementById("score");
+  const btnHints = document.getElementById("btnHints");
+  const btnUndo  = document.getElementById("btnUndo");
+  const btnStep  = document.getElementById("btnStep");
+  const chkStep  = document.getElementById("chkStep");
+
+  const COLORS = ["#22d3ee", "#e040fb"];
+  let game, busy = false, starter = 0, score = [0,0], draws = 0, scored = false;
+  let showHints = true;
+  let pending = null;   // angefangener Computerzug im Schritt-Modus {path, i}
+  let epoch = 0;        // entwertet veraltete Timer (z.B. nach "Neues Spiel" oder Undo)
+
+  const px = x => PADX + x*CELL;
+  const py = y => PADY + y*CELL;
+
+  function isLegal(t){ return legalTargets(game).some(m => m.x === t.x && m.y === t.y); }
+
+  function draw(){
+    const bg = ctx.createLinearGradient(0,0,0,canvas.height);
+    bg.addColorStop(0,"#121838"); bg.addColorStop(.5,"#0f1530"); bg.addColorStop(1,"#121838");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    // Spielfeld leicht absetzen, Mittellinie und Mittelkreis (Deko)
+    ctx.fillStyle = "rgba(255,255,255,.025)";
+    ctx.fillRect(px(0), py(0), W*CELL, H*CELL);
+    ctx.strokeStyle = "rgba(139,147,199,.18)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px(W/2), py(H/2), CELL*1.6, 0, 7); ctx.stroke();
+
+    // Karogitter
+    ctx.strokeStyle = "rgba(90,104,180,.28)"; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x++){ ctx.moveTo(px(x)+.5, py(0)); ctx.lineTo(px(x)+.5, py(H)); }
+    for (let y = 0; y <= H; y++){ ctx.moveTo(px(0), py(y)+.5); ctx.lineTo(px(W), py(y)+.5); }
+    ctx.stroke();
+
+    // Tornetze (Deko) oben und unten
+    for (const gy of [0, H]){
+      const dir = gy === 0 ? -1 : 1;
+      const y0 = py(gy), y1 = py(gy) + dir*24;
+      ctx.strokeStyle = gy === 0 ? "rgba(224,64,251,.55)" : "rgba(34,211,238,.55)"; ctx.lineWidth = 1.5;
+      ctx.strokeRect(px(GX1), Math.min(y0,y1), (GX2-GX1)*CELL, Math.abs(y1-y0));
+      ctx.lineWidth = .6;
+      ctx.beginPath();
+      for (let i = 1; i < 4; i++){
+        const yy = y0 + dir*24*i/4;
+        ctx.moveTo(px(GX1), yy); ctx.lineTo(px(GX2), yy);
+      }
+      for (let i = 1; i < 4; i++){
+        const xx = px(GX1) + (GX2-GX1)*CELL*i/4;
+        ctx.moveTo(xx, Math.min(y0,y1)); ctx.lineTo(xx, Math.max(y0,y1));
+      }
+      ctx.stroke();
+    }
+    // Torbeschriftung
+    ctx.fillStyle = "#8b93c7"; ctx.font = "600 12px Inter, Segoe UI, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Dein Zieltor ↑", px(5), py(0)-34);
+    ctx.fillText("Dein Tor (verteidigen)", px(5), py(H)+40);
+
+    // Rahmen (mit Toröffnungen)
+    ctx.strokeStyle = "#c7ccf5"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.shadowColor = "rgba(199,204,245,.45)"; ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(0)); ctx.lineTo(px(0), py(H));
+    ctx.moveTo(px(W), py(0)); ctx.lineTo(px(W), py(H));
+    ctx.moveTo(px(0), py(0)); ctx.lineTo(px(GX1), py(0));
+    ctx.moveTo(px(GX2), py(0)); ctx.lineTo(px(W), py(0));
+    ctx.moveTo(px(0), py(H)); ctx.lineTo(px(GX1), py(H));
+    ctx.moveTo(px(GX2), py(H)); ctx.lineTo(px(W), py(H));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // gezogene Linien; letzte Zug-Kette hervorheben
+    const hist = game.history;
+    let chainStart = hist.length;
+    if (hist.length){
+      chainStart = hist.length - 1;
+      while (chainStart > 0 &&
+             hist[chainStart-1].mover === hist[hist.length-1].mover &&
+             hist[chainStart-1].to.x === hist[chainStart].from.x &&
+             hist[chainStart-1].to.y === hist[chainStart].from.y &&
+             hist[chainStart-1].bounce){
+        chainStart--;
+      }
+    }
+    for (let i = 0; i < hist.length; i++){
+      const r = hist[i];
+      ctx.strokeStyle = COLORS[r.mover];
+      ctx.lineWidth = i >= chainStart ? 4.5 : 3;
+      ctx.globalAlpha = i >= chainStart ? 1 : .8;
+      ctx.shadowColor = COLORS[r.mover]; ctx.shadowBlur = i >= chainStart ? 14 : 5;
+      ctx.beginPath();
+      ctx.moveTo(px(r.from.x), py(r.from.y));
+      ctx.lineTo(px(r.to.x), py(r.to.y));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+
+    // Startpunkt
+    ctx.fillStyle = "#5a64a8";
+    ctx.beginPath(); ctx.arc(px(5), py(10), 3, 0, 7); ctx.fill();
+
+    // mögliche Züge des Menschen
+    if (showHints && !busy && !pending && !gameOver(game) && game.turn === 0){
+      for (const t of legalTargets(game)){
+        ctx.beginPath();
+        ctx.arc(px(t.x), py(t.y), 7, 0, 7);
+        ctx.fillStyle = "rgba(34,211,238,.18)"; ctx.fill();
+        ctx.strokeStyle = "rgba(34,211,238,.8)"; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+    }
+
+    // Ball
+    ctx.beginPath();
+    ctx.arc(px(game.ball.x), py(game.ball.y), 6.5, 0, 7);
+    ctx.shadowColor = "rgba(255,255,255,.9)"; ctx.shadowBlur = 16;
+    ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = COLORS[game.turn] || "#ffffff"; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+
+  function setStatus(txt, cls){
+    elStatus.textContent = txt;
+    elStatus.className = cls || "";
+  }
+  function updateScore(){
+    elScore.innerHTML = 'Du <span class="h">'+score[0]+'</span> : <span class="a">'+score[1]+'</span> Computer'
+      + (draws ? ' &nbsp;(' + draws + '× Remis)' : '');
+  }
+  function updateButtons(){
+    btnUndo.disabled = busy || !game || game.history.length === 0;
+    if (pending){
+      btnStep.hidden = false;
+      btnStep.textContent = "▶ Nächster Schritt (" + (pending.path.length - pending.i) + ")";
+    } else if (!busy && game && !gameOver(game) && game.turn === 1){
+      btnStep.hidden = false;
+      btnStep.textContent = "▶ Computerzug ausführen";
+    } else {
+      btnStep.hidden = true;
+    }
+  }
+
+  function humanPrompt(){
+    setStatus("Du bist dran" + (showHints ? " – klicke auf einen markierten Punkt." : "."), "human");
+  }
+
+  function endGame(){
+    pending = null;
+    if (!scored){
+      if (game.draw) draws++; else score[game.winner]++;
+      scored = true; updateScore();
+    }
+    const last = game.history[game.history.length-1];
+    if (game.draw){
+      winText.textContent = "Unentschieden";
+      winText.style.color = "#c7ccf5";
+      winSub.textContent = "Beide Wege zum Tor sind versperrt.";
+    } else if (last && last.blocked !== null){
+      if (game.winner === 0){
+        winText.textContent = "Nice!";
+        winText.style.color = COLORS[0];
+        winSub.textContent = "Der Weg des Computers zu deinem Tor ist versperrt – du gewinnst.";
+      } else {
+        winText.textContent = "Game over";
+        winText.style.color = COLORS[1];
+        winSub.textContent = "Dein Weg zum gegnerischen Tor ist versperrt.";
+      }
+    } else {
+      const how = last && last.stuck
+        ? (game.winner === 0 ? "Der Computer kann nicht mehr ziehen." : "Du kannst nicht mehr ziehen.")
+        : (last && last.side !== null && last.mover !== game.winner ? "Eigentor!" : "Tor!");
+      winText.textContent = game.winner === 0 ? "🎉 Du hast gewonnen!" : "Der Computer gewinnt.";
+      winText.style.color = COLORS[game.winner];
+      winSub.textContent = how;
+    }
+    overlay.hidden = false;
+    setStatus("Spiel beendet.", "");
+    updateButtons();
+    draw();
+  }
+
+  // Sicherheitsnetz: der Computer führt nie einen regelwidrigen Schritt aus.
+  function applyAiSeg(t){
+    if (!isLegal(t)){
+      busy = false; pending = null;
+      aiTurn();          // Zug verwerfen und regelkonform neu berechnen
+      return false;
+    }
+    applyStep(game, t, true);
+    return true;
+  }
+
+  function aiTurn(){
+    busy = true; pending = null;
+    updateButtons();
+    setStatus("Computer überlegt …", "ai");
+    draw();
+    const myEpoch = epoch;
+    setTimeout(() => {
+      if (myEpoch !== epoch) return;
+      const choice = aiChoose(game, parseInt(elLevel.value, 10));
+      if (!choice){
+        game.winner = 0; busy = false; endGame(); return;
+      }
+      if (chkStep.checked){
+        pending = { path: choice.path, i: 0 };
+        busy = false;
+        setStatus("Computerzug bereit – klicke ▶ für jeden Schritt.", "ai");
+        updateButtons(); draw();
+        return;
+      }
+      let i = 0;
+      const stepNext = () => {
+        if (myEpoch !== epoch) return;
+        if (!applyAiSeg(choice.path[i])) return;
+        i++;
+        draw();
+        if (gameOver(game)){ busy = false; endGame(); return; }
+        if (i < choice.path.length){
+          setTimeout(stepNext, 300);
+        } else {
+          busy = false;
+          humanPrompt();
+          updateButtons(); draw();
+        }
+      };
+      stepNext();
+    }, 400);
+  }
+
+  btnStep.addEventListener("click", () => {
+    if (busy || gameOver(game)) return;
+    if (pending){
+      if (!applyAiSeg(pending.path[pending.i])) return;
+      pending.i++;
+      draw();
+      if (gameOver(game)){ endGame(); return; }
+      if (pending.i >= pending.path.length){
+        pending = null;
+        humanPrompt();
+      } else {
+        setStatus("Abprall – klicke ▶ für den nächsten Schritt.", "ai");
+      }
+      updateButtons(); draw();
+      return;
+    }
+    if (game.turn === 1) aiTurn();
+  });
+
+  btnUndo.addEventListener("click", () => {
+    if (busy || !game.history.length) return;
+    epoch++;               // laufende/geplante Computer-Aktionen entwerten
+    pending = null;
+    if (scored){           // beendetes Spiel wieder öffnen, Wertung zurücknehmen
+      if (game.draw) draws--; else score[game.winner]--;
+      scored = false; updateScore();
+    }
+    overlay.hidden = true;
+    // letzte komplette Zug-Kette (inkl. Abpraller) entfernen
+    let rec = undoStep(game);
+    while (game.history.length){
+      const top = game.history[game.history.length-1];
+      if (top.bounce && top.mover === rec.mover){ rec = undoStep(game); }
+      else break;
+    }
+    draw();
+    if (game.turn === 0){
+      setStatus("Zug zurückgenommen – du bist dran.", "human");
+    } else {
+      setStatus("Zug zurückgenommen – Computer am Zug (▶ klicken).", "ai");
+    }
+    updateButtons(); draw();
+  });
+
+  canvas.addEventListener("click", ev => {
+    if (busy || pending || gameOver(game) || game.turn !== 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = canvas.width / rect.width, sy = canvas.height / rect.height;
+    const mx = (ev.clientX - rect.left) * sx;
+    const my = (ev.clientY - rect.top) * sy;
+    const gx = Math.round((mx - PADX) / CELL);
+    const gy = Math.round((my - PADY) / CELL);
+    if (!inBounds(gx,gy)) return;
+    if (Math.abs(mx - px(gx)) > CELL*.45 || Math.abs(my - py(gy)) > CELL*.45) return;
+    if (!isLegal({x:gx, y:gy})) return;
+    applyStep(game, {x:gx, y:gy}, true);
+    draw();
+    if (gameOver(game)){ endGame(); return; }
+    if (game.turn === 0){
+      setStatus("Abprall! Du musst weiterziehen.", "bounce");
+      updateButtons();
+    } else {
+      aiTurn();
+    }
+  });
+
+  btnHints.addEventListener("click", () => {
+    showHints = !showHints;
+    btnHints.textContent = showHints ? "Zughilfen ausblenden" : "Zughilfen anzeigen";
+    draw();
+  });
+
+  function startGame(){
+    epoch++;               // alte Timer entwerten
+    game = newGame(starter);
+    scored = false;
+    busy = false;
+    pending = null;
+    overlay.hidden = true;
+    draw();
+    if (starter === 0){
+      setStatus("Du beginnst" + (showHints ? " – klicke auf einen markierten Punkt." : "."), "human");
+      updateButtons();
+    } else {
+      setStatus("Der Computer beginnt.", "ai");
+      updateButtons();
+      aiTurn();
+    }
+    starter = 1 - starter;   // nächstes Spiel beginnt der andere
+  }
+
+  document.getElementById("btnNew").addEventListener("click", startGame);
+  document.getElementById("btnAgain").addEventListener("click", startGame);
+
+  startGame();
+})();
+</script>
+</body>
+</html>
